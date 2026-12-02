@@ -93,7 +93,6 @@ static void  move_results_to_core(struct nm_event_execution_properties *evprop);
 static int   handle_hst_check_result(int event_type, void *data);
 static int   handle_svc_check_result(int event_type, void *data);
 static int   try_check_dummy(const char *, host *, service * );
-static int   xpddefault_preprocess_file_templates(char *);
 void shutdown_threads(void);
 void process_check_result_list(void);
 static int start_threads(void);
@@ -613,7 +612,7 @@ static int handle_notifications( int event_type, void *data ) {
     host * hst    = NULL;
     service * svc = NULL;
     char *processed_command=NULL;
-    int macro_options = STRIP_ILLEGAL_MACRO_CHARS | ESCAPE_MACRO_CHARS;
+    int macro_options = STRIP_ILLEGAL_MACRO_CHARS;
     nagios_macros mac = {0};
     char *tmp;
     char *contact_name = NULL;
@@ -2000,41 +1999,4 @@ static int try_check_dummy(const char * command_line, host * hst, service * svc)
     chk_result = NULL;
 
     return(GM_OK);
-}
-
-/* processes delimiter characters in templates (adopted from naemon-core source )*/
-static int xpddefault_preprocess_file_templates(char *template)
-{
-	char *tempbuf;
-	unsigned int x, y;
-
-	if (template == NULL)
-		return OK;
-
-	/* allocate temporary buffer */
-	tempbuf = gm_malloc(strlen(template) + 1);
-	strcpy(tempbuf, "");
-
-	for (x = 0, y = 0; x < strlen(template); x++, y++) {
-		if (template[x] == '\\') {
-			if (template[x + 1] == 't') {
-				tempbuf[y] = '\t';
-				x++;
-			} else if (template[x + 1] == 'r') {
-				tempbuf[y] = '\r';
-				x++;
-			} else if (template[x + 1] == 'n') {
-				tempbuf[y] = '\n';
-				x++;
-			} else
-				tempbuf[y] = template[x];
-		} else
-			tempbuf[y] = template[x];
-	}
-	tempbuf[y] = '\x0';
-
-	strcpy(template, tempbuf);
-	gm_free(tempbuf);
-
-	return OK;
 }

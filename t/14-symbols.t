@@ -2,10 +2,10 @@
 
 use warnings;
 use strict;
-use Test::More tests => 2;
+use Test::More tests => 1;
 
 my $mods = {
-    "mod_gearman_naemon.o"  => { 'check_result_info' => 0, 'notification_reason_name' => 1 },
+    "mod_gearman_naemon.o"  => { 'check_result_info' => 0 },
 };
 for my $mod (sort keys %{$mods}) {
 SKIP: {

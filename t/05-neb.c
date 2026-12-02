@@ -142,6 +142,9 @@ int free_check_result(check_result *info) {
     return OK;
 }
 
+/* naemon's template unescaping; the test templates contain no escapes */
+int xpddefault_preprocess_file_templates(__attribute__((unused)) char *template) { return 0; }
+
 int neb_set_module_info(__attribute__((unused)) void *handle, __attribute__((unused)) int type, __attribute__((unused)) char *data) { return 0; }
 int neb_register_callback(__attribute__((__unused__)) enum NEBCallbackType callback_type, __attribute__((__unused__)) void *mod_handle, __attribute__((__unused__)) int priority, __attribute__((__unused__)) int (*callback_func)(int, void *)) { return 0; }
 int neb_deregister_callback(__attribute__((__unused__)) enum NEBCallbackType callback_type, __attribute__((__unused__)) void *callback_func) { return 0; }
