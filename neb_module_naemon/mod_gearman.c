@@ -447,6 +447,10 @@ static int handle_progam_status_data_events(int event_type, void *data) {
 }
 
 /* handle process events */
+/* group objects resolved once per event loop start; stable until next config load */
+static servicegroup *local_sg_ptr[GM_LISTSIZE], *sg_ptr[GM_LISTSIZE];
+static hostgroup    *local_hg_ptr[GM_LISTSIZE], *hg_ptr[GM_LISTSIZE];
+
 static int handle_process_events( int event_type, void *data ) {
     int x=0;
     struct nebstruct_process_struct *ps;
@@ -469,7 +473,7 @@ static int handle_process_events( int event_type, void *data ) {
         * verify local servicegroups names
         */
     while ( mod_gm_opt->local_servicegroups_list[x] != NULL ) {
-        servicegroup * temp_servicegroup = find_servicegroup( mod_gm_opt->local_servicegroups_list[x] );
+        servicegroup * temp_servicegroup = local_sg_ptr[x] = find_servicegroup( mod_gm_opt->local_servicegroups_list[x] );
         if( temp_servicegroup == NULL ) {
             gm_log( GM_LOG_INFO, "Warning: servicegroup '%s' does not exist, possible typo?\n", mod_gm_opt->local_servicegroups_list[x] );
         }
@@ -479,7 +483,7 @@ static int handle_process_events( int event_type, void *data ) {
     /* verify local hostgroup names */
     x = 0;
     while ( mod_gm_opt->local_hostgroups_list[x] != NULL ) {
-        hostgroup * temp_hostgroup = find_hostgroup( mod_gm_opt->local_hostgroups_list[x] );
+        hostgroup * temp_hostgroup = local_hg_ptr[x] = find_hostgroup( mod_gm_opt->local_hostgroups_list[x] );
         if( temp_hostgroup == NULL ) {
             gm_log( GM_LOG_INFO, "Warning: hostgroup '%s' does not exist, possible typo?\n", mod_gm_opt->local_hostgroups_list[x] );
         }
@@ -489,7 +493,7 @@ static int handle_process_events( int event_type, void *data ) {
     /* verify servicegroups names */
     x = 0;
     while ( mod_gm_opt->servicegroups_list[x] != NULL ) {
-        servicegroup * temp_servicegroup = find_servicegroup( mod_gm_opt->servicegroups_list[x] );
+        servicegroup * temp_servicegroup = sg_ptr[x] = find_servicegroup( mod_gm_opt->servicegroups_list[x] );
         if( temp_servicegroup == NULL ) {
             gm_log( GM_LOG_INFO, "Warning: servicegroup '%s' does not exist, possible typo?\n", mod_gm_opt->servicegroups_list[x] );
         }
@@ -499,7 +503,7 @@ static int handle_process_events( int event_type, void *data ) {
     /* verify hostgroup names */
     x = 0;
     while ( mod_gm_opt->hostgroups_list[x] != NULL ) {
-        hostgroup * temp_hostgroup = find_hostgroup( mod_gm_opt->hostgroups_list[x] );
+        hostgroup * temp_hostgroup = hg_ptr[x] = find_hostgroup( mod_gm_opt->hostgroups_list[x] );
         if( temp_hostgroup == NULL ) {
             gm_log( GM_LOG_INFO, "Warning: hostgroup '%s' does not exist, possible typo?\n", mod_gm_opt->hostgroups_list[x] );
         }
@@ -754,8 +758,6 @@ static int handle_host_check( int event_type, void *data ) {
     int check_options;
     struct timeval core_time;
 
-    gettimeofday(&core_time,NULL);
-
     gm_log( GM_LOG_TRACE, "handle_host_check(%i)\n", event_type );
 
     if ( mod_gm_opt->do_hostchecks != GM_ENABLED )
@@ -771,6 +773,8 @@ static int handle_host_check( int event_type, void *data ) {
     /* ignore non-initiate host checks */
     if(hostdata->type != NEBTYPE_HOSTCHECK_INITIATE)
         return NEB_OK;
+
+    gettimeofday(&core_time,NULL);
 
     /* get objects and set target function */
     if((hst=hostdata->object_ptr)==NULL) {
@@ -896,8 +900,6 @@ static int handle_svc_check( int event_type, void *data ) {
     int check_options;
     struct timeval core_time;
 
-    gettimeofday(&core_time,NULL);
-
     gm_log( GM_LOG_TRACE, "handle_svc_check(%i, data)\n", event_type );
     svcdata = ( nebstruct_service_check_data * )data;
 
@@ -907,6 +909,8 @@ static int handle_svc_check( int event_type, void *data ) {
     /* ignore non-initiate service checks */
     if( svcdata->type != NEBTYPE_SERVICECHECK_INITIATE)
         return NEB_OK;
+
+    gettimeofday(&core_time,NULL);
 
     /* get objects and set target function */
     if((svc=svcdata->object_ptr)==NULL) {
@@ -1224,6 +1228,14 @@ static int verify_options(mod_gm_opt_t *opt) {
 
 
 /* return the prefered target function for our worker */
+/* membership test via the object's own group list: O(groups of object) instead of O(members of group) */
+static int in_objectlist(const objectlist *l, const void *p) {
+    for(; l != NULL; l = l->next)
+        if(l->object_ptr == p)
+            return TRUE;
+    return FALSE;
+}
+
 static void set_target_queue( host *hst, service *svc ) {
     int x=0;
     customvariablesmember *temp_customvariablesmember = NULL;
@@ -1266,8 +1278,8 @@ static void set_target_queue( host *hst, service *svc ) {
     /* look for matching local servicegroups */
     if ( svc ) {
         while ( mod_gm_opt->local_servicegroups_list[x] != NULL ) {
-            servicegroup * temp_servicegroup = find_servicegroup( mod_gm_opt->local_servicegroups_list[x] );
-            if ( temp_servicegroup != NULL && is_service_member_of_servicegroup( temp_servicegroup,svc )==TRUE ) {
+            servicegroup * temp_servicegroup = local_sg_ptr[x];
+            if ( temp_servicegroup != NULL && in_objectlist( svc->servicegroups_ptr, temp_servicegroup ) ) {
                 gm_log( GM_LOG_TRACE, "service is member of local servicegroup: %s\n", mod_gm_opt->local_servicegroups_list[x] );
                 return;
             }
@@ -1278,8 +1290,8 @@ static void set_target_queue( host *hst, service *svc ) {
     /* look for matching local hostgroups */
     x = 0;
     while ( mod_gm_opt->local_hostgroups_list[x] != NULL ) {
-        hostgroup * temp_hostgroup = find_hostgroup( mod_gm_opt->local_hostgroups_list[x] );
-        if ( temp_hostgroup != NULL && is_host_member_of_hostgroup( temp_hostgroup,hst )==TRUE ) {
+        hostgroup * temp_hostgroup = local_hg_ptr[x];
+        if ( temp_hostgroup != NULL && in_objectlist( hst->hostgroups_ptr, temp_hostgroup ) ) {
             gm_log( GM_LOG_TRACE, "server is member of local hostgroup: %s\n", mod_gm_opt->local_hostgroups_list[x] );
             return;
         }
@@ -1290,8 +1302,8 @@ static void set_target_queue( host *hst, service *svc ) {
     x = 0;
     if ( svc ) {
         while ( mod_gm_opt->servicegroups_list[x] != NULL ) {
-            servicegroup * temp_servicegroup = find_servicegroup( mod_gm_opt->servicegroups_list[x] );
-            if ( temp_servicegroup != NULL && is_service_member_of_servicegroup( temp_servicegroup,svc )==TRUE ) {
+            servicegroup * temp_servicegroup = sg_ptr[x];
+            if ( temp_servicegroup != NULL && in_objectlist( svc->servicegroups_ptr, temp_servicegroup ) ) {
                 gm_log( GM_LOG_TRACE, "service is member of servicegroup: %s\n", mod_gm_opt->servicegroups_list[x] );
                 snprintf( target_queue, GM_SMALLBUFSIZE-1, "servicegroup_%s", mod_gm_opt->servicegroups_list[x] );
                 return;
@@ -1303,8 +1315,8 @@ static void set_target_queue( host *hst, service *svc ) {
     /* look for matching hostgroups */
     x = 0;
     while ( mod_gm_opt->hostgroups_list[x] != NULL ) {
-        hostgroup * temp_hostgroup = find_hostgroup( mod_gm_opt->hostgroups_list[x] );
-        if ( temp_hostgroup != NULL && is_host_member_of_hostgroup( temp_hostgroup,hst )==TRUE ) {
+        hostgroup * temp_hostgroup = hg_ptr[x];
+        if ( temp_hostgroup != NULL && in_objectlist( hst->hostgroups_ptr, temp_hostgroup ) ) {
             gm_log( GM_LOG_TRACE, "server is member of hostgroup: %s\n", mod_gm_opt->hostgroups_list[x] );
             snprintf( target_queue, GM_SMALLBUFSIZE-1, "hostgroup_%s", mod_gm_opt->hostgroups_list[x] );
             return;
