@@ -1754,7 +1754,7 @@ void send_result_back(gm_job_t * exec_job, EVP_CIPHER_CTX * ctx) {
     temp_buffer1[0]='\x0';
     snprintf( temp_buffer1, result_size-1, "host_name=%s\ncore_start_time=%Lf\nstart_time=%Lf\nfinish_time=%Lf\nreturn_code=%i\nexited_ok=%i\nsource=%s\n",
               exec_job->host_name,
-              timeval2double(&exec_job->next_check),
+              timeval2double(&exec_job->core_time),
               timeval2double(&exec_job->start_time),
               timeval2double(&exec_job->finish_time),
               exec_job->return_code,

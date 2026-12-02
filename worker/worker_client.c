@@ -394,7 +394,7 @@ void do_exec_job(void) {
     /* get the check start time */
     gettimeofday(&start_time,NULL);
     exec_job->start_time = start_time;
-    latency = start_time.tv_sec - exec_job->next_check.tv_sec;
+    latency = start_time.tv_sec - exec_job->core_time.tv_sec;
     age     = start_time.tv_sec - exec_job->core_time.tv_sec;
 
     gm_log( GM_LOG_TRACE, "timeout: %i, core latency: %i\n", exec_job->timeout, latency);
