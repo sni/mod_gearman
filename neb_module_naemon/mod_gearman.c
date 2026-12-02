@@ -166,8 +166,8 @@ int nebmodule_init( int flags, char *args, nebmodule *handle ) {
     }
 
     /* initialize templates*/
-	xpddefault_preprocess_file_templates(mod_gm_opt->host_perfdata_template);
-	xpddefault_preprocess_file_templates(mod_gm_opt->service_perfdata_template);
+    xpddefault_preprocess_file_templates(mod_gm_opt->host_perfdata_template);
+    xpddefault_preprocess_file_templates(mod_gm_opt->service_perfdata_template);
 
     /* init crypto functions */
     if(mod_gm_opt->encryption == GM_ENABLED) {
