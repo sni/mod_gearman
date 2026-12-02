@@ -111,6 +111,12 @@ AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
 ]], [[]])],
     [AC_MSG_RESULT([yes])],
     [AC_MSG_ERROR([Mod-Gearman requires Naemon 1.6.0 or newer (NEB API >= 9)])])
+AC_MSG_CHECKING([for Naemon notification macro helpers])
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#include <naemon/naemon.h>
+]], [[nebstruct_contact_notification_method_data ds; (void)ds.recipients; (void)grab_notification_macros_r; (void)log_notification_r; (void)process_command_line_r;]])],
+    [AC_MSG_RESULT([yes])],
+    [AC_MSG_ERROR([Mod-Gearman requires a Naemon providing grab_notification_macros_r, log_notification_r, process_command_line_r and nebstruct_contact_notification_method_data.recipients])])
 AC_SUBST(NAEMON_LIBS)
 
 ##############################################

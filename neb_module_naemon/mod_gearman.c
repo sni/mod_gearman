@@ -612,12 +612,7 @@ static int handle_notifications( int event_type, void *data ) {
     nebstruct_contact_notification_method_data * ds;
     host * hst    = NULL;
     service * svc = NULL;
-    char *raw_command = NULL;
     char *processed_command=NULL;
-    command *temp_command = NULL;
-    contact *temp_contact = NULL;
-    char *log_buffer = NULL;
-    char *processed_buffer = NULL;
     int macro_options = STRIP_ILLEGAL_MACRO_CHARS | ESCAPE_MACRO_CHARS;
     nagios_macros mac = {0};
     char *tmp;
@@ -676,104 +671,24 @@ static int handle_notifications( int event_type, void *data ) {
     target_queue[0] = '\x0';
     snprintf( target_queue, GM_SMALLBUFSIZE-1, "notification" );
 
-    /* grab the host and service macro variables */
+    /* grab the host, service, contact and notification macro variables */
     if(svc != NULL)
         grab_service_macros_r(&mac, svc);
     else
         grab_host_macros_r(&mac, hst);
-
-    /* get contact macros */
     grab_contact_macros_r(&mac, ds->contact_ptr);
+    grab_notification_macros_r(&mac, hst, svc, ds->reason_type, ds->ack_author, ds->ack_data);
+    if(ds->recipients != NULL)
+        mac.x[MACRO_NOTIFICATIONRECIPIENTS] = gm_strdup(ds->recipients);
 
-    /* get the raw command line */
-    temp_command = find_command(ds->command_name);
-    get_raw_command_line_r(&mac, temp_command, ds->command_name, &raw_command, macro_options);
-    if(raw_command==NULL){
-        gm_log( GM_LOG_ERROR, "Raw notification command for host '%s' was NULL - aborting.\n",hst->name );
+    /* get the command line */
+    if(process_command_line_r(&mac, find_command(ds->command_name), ds->command_name, &processed_command, macro_options, DEBUGL_NOTIFICATIONS, "notification") != OK) {
+        gm_log( GM_LOG_ERROR, "Notification command '%s' for host '%s' could not be processed - aborting.\n", ds->command_name, hst->name );
         gm_free(contact_name);
         clear_volatile_macros_r(&mac);
         return NEBERROR_CALLBACKCANCEL;
     }
 
-    /* if this notification has an author, attempt to lookup the associated contact */
-    if(ds->ack_author != NULL) {
-        temp_contact = find_contact(ds->ack_author);
-    }
-
-    /* get author and comment macros */
-    if(ds->ack_author)
-        mac.x[MACRO_NOTIFICATIONAUTHOR] = gm_strdup(ds->ack_author);
-    if (temp_contact != NULL) {
-        mac.x[MACRO_NOTIFICATIONAUTHORNAME] = gm_strdup(temp_contact->name);
-        mac.x[MACRO_NOTIFICATIONAUTHORALIAS] = gm_strdup(temp_contact->alias);
-    }
-    if(ds->ack_data)
-        mac.x[MACRO_NOTIFICATIONCOMMENT] = gm_strdup(ds->ack_data);
-
-    /* if this is an acknowledgement, get author and comment macros */
-    if(ds->reason_type == NOTIFICATION_ACKNOWLEDGEMENT) {
-        if(svc != NULL) {
-            if(ds->ack_author)
-                mac.x[MACRO_SERVICEACKAUTHOR] = gm_strdup(ds->ack_author);
-
-            if (ds->ack_data)
-                mac.x[MACRO_SERVICEACKCOMMENT] = gm_strdup(ds->ack_data);
-
-            if (temp_contact != NULL) {
-                mac.x[MACRO_SERVICEACKAUTHORNAME] = gm_strdup(temp_contact->name);
-                mac.x[MACRO_SERVICEACKAUTHORALIAS] = gm_strdup(temp_contact->alias);
-            }
-        } else {
-            if(ds->ack_author)
-                mac.x[MACRO_HOSTACKAUTHOR] = gm_strdup(ds->ack_author);
-
-            if (ds->ack_data)
-                mac.x[MACRO_HOSTACKCOMMENT] = gm_strdup(ds->ack_data);
-
-            if (temp_contact != NULL) {
-                mac.x[MACRO_HOSTACKAUTHORNAME] = gm_strdup(temp_contact->name);
-                mac.x[MACRO_HOSTACKAUTHORALIAS] = gm_strdup(temp_contact->alias);
-            }
-        }
-    }
-
-    /* set the notification type macro */
-    if(ds->reason_type != NOTIFICATION_NORMAL) {
-        mac.x[MACRO_NOTIFICATIONTYPE] = gm_strdup(notification_reason_name(ds->reason_type));
-    }
-    else if(svc != NULL && svc->current_state == STATE_OK) {
-        mac.x[MACRO_NOTIFICATIONTYPE] = gm_strdup("RECOVERY");
-    }
-    else if(svc == NULL && hst->current_state == STATE_OK) {
-        mac.x[MACRO_NOTIFICATIONTYPE] = gm_strdup("RECOVERY");
-    }
-    else {
-        mac.x[MACRO_NOTIFICATIONTYPE] = gm_strdup("PROBLEM");
-    }
-
-
-    /* set the notification number macro */
-    if(svc != NULL) {
-        gm_asprintf(&mac.x[MACRO_SERVICENOTIFICATIONNUMBER], "%d", svc->current_notification_number);
-    } else {
-        gm_asprintf(&mac.x[MACRO_HOSTNOTIFICATIONNUMBER], "%d", hst->current_notification_number);
-    }
-
-    /* the $NOTIFICATIONNUMBER$ macro is maintained for backward compatibility */
-    if(svc != NULL)
-        mac.x[MACRO_NOTIFICATIONNUMBER] = gm_strdup(mac.x[MACRO_SERVICENOTIFICATIONNUMBER]);
-    else
-        mac.x[MACRO_NOTIFICATIONNUMBER] = gm_strdup(mac.x[MACRO_HOSTNOTIFICATIONNUMBER]);
-
-    /* set the notification id macro */
-    if(svc != NULL) {
-        gm_asprintf(&mac.x[MACRO_SERVICENOTIFICATIONID], "%s", svc->current_notification_id);
-    } else {
-        gm_asprintf(&mac.x[MACRO_HOSTNOTIFICATIONID], "%s", hst->current_notification_id);
-    }
-
-    /* process any macros contained in the argument */
-    process_macros_r(&mac, raw_command, &processed_command, macro_options);
     /* Escape newlines to keep the command on one Gearman protocol line. */
     tmp = escape_plugin_output(processed_command);
     gm_free(processed_command);
@@ -781,7 +696,6 @@ static int handle_notifications( int event_type, void *data ) {
     if(processed_command==NULL){
         gm_log( GM_LOG_ERROR, "Processed check command for host '%s' was NULL - aborting.\n",hst->name);
         gm_free(contact_name);
-        gm_free(raw_command);
         clear_volatile_macros_r(&mac);
         return NEBERROR_CALLBACKCANCEL;
     }
@@ -816,78 +730,11 @@ static int handle_notifications( int event_type, void *data ) {
     }
 
     /* clean up */
-    my_free(raw_command);
     my_free(processed_command);
 
     /* log the notification to program log file */
     if ((ds->contact_name == NULL && log_global_notifications == TRUE) || (ds->contact_name != NULL && log_notifications == TRUE)) {
-        if(svc != NULL) {
-            switch(ds->reason_type) {
-                case NOTIFICATION_CUSTOM:
-                    gm_asprintf(&log_buffer, "SERVICE NOTIFICATION: %s;%s;%s;CUSTOM ($SERVICESTATE$);%s;$SERVICEOUTPUT$;$NOTIFICATIONAUTHOR$;$NOTIFICATIONCOMMENT$\n", contact_name, svc->host_name, svc->description, ds->command_name);
-                    break;
-                case NOTIFICATION_ACKNOWLEDGEMENT:
-                    gm_asprintf(&log_buffer, "SERVICE NOTIFICATION: %s;%s;%s;ACKNOWLEDGEMENT ($SERVICESTATE$);%s;$SERVICEOUTPUT$;$NOTIFICATIONAUTHOR$;$NOTIFICATIONCOMMENT$\n", contact_name, svc->host_name, svc->description, ds->command_name);
-                    break;
-                case NOTIFICATION_FLAPPINGSTART:
-                    gm_asprintf(&log_buffer, "SERVICE NOTIFICATION: %s;%s;%s;FLAPPINGSTART ($SERVICESTATE$);%s;$SERVICEOUTPUT$\n", contact_name, svc->host_name, svc->description, ds->command_name);
-                    break;
-                case NOTIFICATION_FLAPPINGSTOP:
-                    gm_asprintf(&log_buffer, "SERVICE NOTIFICATION: %s;%s;%s;FLAPPINGSTOP ($SERVICESTATE$);%s;$SERVICEOUTPUT$\n", contact_name, svc->host_name, svc->description, ds->command_name);
-                    break;
-                case NOTIFICATION_FLAPPINGDISABLED:
-                    gm_asprintf(&log_buffer, "SERVICE NOTIFICATION: %s;%s;%s;FLAPPINGDISABLED ($SERVICESTATE$);%s;$SERVICEOUTPUT$\n", contact_name, svc->host_name, svc->description, ds->command_name);
-                    break;
-                case NOTIFICATION_DOWNTIMESTART:
-                    gm_asprintf(&log_buffer, "SERVICE NOTIFICATION: %s;%s;%s;DOWNTIMESTART ($SERVICESTATE$);%s;$SERVICEOUTPUT$\n", contact_name, svc->host_name, svc->description, ds->command_name);
-                    break;
-                case NOTIFICATION_DOWNTIMEEND:
-                    gm_asprintf(&log_buffer, "SERVICE NOTIFICATION: %s;%s;%s;DOWNTIMEEND ($SERVICESTATE$);%s;$SERVICEOUTPUT$\n", contact_name, svc->host_name, svc->description, ds->command_name);
-                    break;
-                case NOTIFICATION_DOWNTIMECANCELLED:
-                    gm_asprintf(&log_buffer, "SERVICE NOTIFICATION: %s;%s;%s;DOWNTIMECANCELLED ($SERVICESTATE$);%s;$SERVICEOUTPUT$\n", contact_name, svc->host_name, svc->description, ds->command_name);
-                    break;
-                default:
-                    gm_asprintf(&log_buffer, "SERVICE NOTIFICATION: %s;%s;%s;$SERVICESTATE$;%s;$SERVICEOUTPUT$\n", contact_name, svc->host_name, svc->description, ds->command_name);
-                    break;
-            }
-            process_macros_r(&mac, log_buffer, &processed_buffer, macro_options);
-            log_core(NSLOG_SERVICE_NOTIFICATION, processed_buffer);
-        } else {
-            switch(ds->reason_type) {
-                case NOTIFICATION_CUSTOM:
-                    gm_asprintf(&log_buffer, "HOST NOTIFICATION: %s;%s;CUSTOM ($HOSTSTATE$);%s;$HOSTOUTPUT$;$NOTIFICATIONAUTHOR$;$NOTIFICATIONCOMMENT$\n", contact_name, hst->name, ds->command_name);
-                    break;
-                case NOTIFICATION_ACKNOWLEDGEMENT:
-                    gm_asprintf(&log_buffer, "HOST NOTIFICATION: %s;%s;ACKNOWLEDGEMENT ($HOSTSTATE$);%s;$HOSTOUTPUT$;$NOTIFICATIONAUTHOR$;$NOTIFICATIONCOMMENT$\n", contact_name, hst->name, ds->command_name);
-                    break;
-                case NOTIFICATION_FLAPPINGSTART:
-                    gm_asprintf(&log_buffer, "HOST NOTIFICATION: %s;%s;FLAPPINGSTART ($HOSTSTATE$);%s;$HOSTOUTPUT$\n", contact_name, hst->name, ds->command_name);
-                    break;
-                case NOTIFICATION_FLAPPINGSTOP:
-                    gm_asprintf(&log_buffer, "HOST NOTIFICATION: %s;%s;FLAPPINGSTOP ($HOSTSTATE$);%s;$HOSTOUTPUT$\n", contact_name, hst->name, ds->command_name);
-                    break;
-                case NOTIFICATION_FLAPPINGDISABLED:
-                    gm_asprintf(&log_buffer, "HOST NOTIFICATION: %s;%s;FLAPPINGDISABLED ($HOSTSTATE$);%s;$HOSTOUTPUT$\n", contact_name, hst->name, ds->command_name);
-                    break;
-                case NOTIFICATION_DOWNTIMESTART:
-                    gm_asprintf(&log_buffer, "HOST NOTIFICATION: %s;%s;DOWNTIMESTART ($HOSTSTATE$);%s;$HOSTOUTPUT$\n", contact_name, hst->name, ds->command_name);
-                    break;
-                case NOTIFICATION_DOWNTIMEEND:
-                    gm_asprintf(&log_buffer, "HOST NOTIFICATION: %s;%s;DOWNTIMEEND ($HOSTSTATE$);%s;$HOSTOUTPUT$\n", contact_name, hst->name, ds->command_name);
-                    break;
-                case NOTIFICATION_DOWNTIMECANCELLED:
-                    gm_asprintf(&log_buffer, "HOST NOTIFICATION: %s;%s;DOWNTIMECANCELLED ($HOSTSTATE$);%s;$HOSTOUTPUT$\n", contact_name, hst->name, ds->command_name);
-                    break;
-                default:
-                    gm_asprintf(&log_buffer, "HOST NOTIFICATION: %s;%s;$HOSTSTATE$;%s;$HOSTOUTPUT$\n", contact_name, hst->name, ds->command_name);
-                    break;
-            }
-            process_macros_r(&mac, log_buffer, &processed_buffer, macro_options);
-            log_core(NSLOG_HOST_NOTIFICATION, processed_buffer);
-        }
-        gm_free(log_buffer);
-        gm_free(processed_buffer);
+        log_notification_r(&mac, contact_name, hst, svc, ds->reason_type, ds->command_name);
     }
 
     gm_free(contact_name);
