@@ -39,16 +39,77 @@ extern double current_submit_max;
 
 __thread EVP_CIPHER_CTX * result_ctx = NULL; /* make ssl context local in each thread */
 
-/* The worker-provided source value will never be freed, so provide a static string */
-static char gearman_worker_source[] = "Mod-Gearman Worker";
+/* fallback for results which did not provide a source */
+static char gearman_worker_source_default[] = "Mod-Gearman Worker";
+
+/*
+* Host and service check_source pointers outlive individual check results.
+* Keep one stable copy per distinct worker source for the lifetime of the process.
+*/
+#define WORKER_SOURCE_INITIAL_CAPACITY 64
+
+static pthread_mutex_t worker_source_lock = PTHREAD_MUTEX_INITIALIZER;
+static char **worker_sources = NULL;
+static size_t worker_source_count = 0;
+static size_t worker_source_capacity = 0;
+
+static char *worker_source_intern(const char *value) {
+    size_t bs_low, bs_high, bs_mid;
+    int cmp;
+    char *copy;
+
+    if(value == NULL || value[0] == '\0')
+        return NULL;
+
+    pthread_mutex_lock(&worker_source_lock);
+
+    /*
+    * invariant: **worker_sources [0, worker_source_count) is populated and sorted
+    * while the [worker_source_count, capacity) are free
+    */
+
+    /* binary search in the sorted array indices [0, worker_source_count) */
+    bs_low = 0;
+    bs_high = worker_source_count;
+    while(bs_low < bs_high) {
+        bs_mid = bs_low + (bs_high - bs_low) / 2;
+        cmp = strcmp(worker_sources[bs_mid], value);
+        if(cmp == 0) {
+            char *found = worker_sources[bs_mid];
+            pthread_mutex_unlock(&worker_source_lock);
+            return found;
+        }
+        if(cmp < 0)
+            bs_low = bs_mid + 1;
+        else
+            bs_high = bs_mid;
+    }
+
+    if(worker_source_count == worker_source_capacity) {
+        size_t new_capacity = worker_source_capacity ? worker_source_capacity * 2 : WORKER_SOURCE_INITIAL_CAPACITY;
+        worker_sources = gm_realloc(worker_sources, new_capacity * sizeof(*worker_sources));
+        worker_source_capacity = new_capacity;
+    }
+
+    copy = gm_strdup(value);
+    /*
+    * shifts the elements starting from *bs_low to end, one to the right
+    * since capacity is either doubled or array is freshly initialized, move is valid.
+    * this frees up worker_sources[bs_low], then we write
+    */
+    memmove(&worker_sources[bs_low + 1], &worker_sources[bs_low],(worker_source_count - bs_low) * sizeof(*worker_sources));
+    worker_sources[bs_low] = copy;
+    worker_source_count++;
+
+    pthread_mutex_unlock(&worker_source_lock);
+    return copy;
+}
 
 static const char *gearman_worker_source_name(void *source) {
-    if(!source)
-        return "unknown internal source (voodoo, perhaps?)";
-
-    // we cannot return the source here as it would be never freed
-    //return (char*) source;
-    return "Mod-Gearman Worker";
+    if(!source){
+        return gearman_worker_source_default;
+    }
+    return (const char *)source;
 }
 
 static struct check_engine mod_gearman_check_engine = {
@@ -238,7 +299,7 @@ void *get_results( gearman_job_st *job, __attribute__((__unused__)) void *contex
             gm_free(chk_result->service_description);
             chk_result->service_description = gm_strdup( value );
         } else if ( !strcmp( key, "source" ) ) {
-            chk_result->source = gearman_worker_source;
+            chk_result->source = worker_source_intern(value);
         } else if ( !strcmp( key, "check_options" ) ) {
             chk_result->check_options = atoi( value );
         } else if ( !strcmp( key, "scheduled_check" ) ) {
