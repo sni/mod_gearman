@@ -2,6 +2,17 @@
 
 This file documents the revision history for the mod_gearman NEB module.
 
+next:
+          - use naemon-core's notification macro, notification log and perfdata
+            template helpers; requires a Naemon providing them (no fallback)
+          - fill $NOTIFICATIONRECIPIENTS$ macro from the notification method's
+            recipients (previously always empty)
+          - neb: speed up per-check work in naemon's main loop
+          - fix check latency: use the core's planned start time (core_time)
+            instead of the job's next_check time in worker results
+          - check_gearman: support bracketed ([::1]) and bare (::1) IPv6 addresses (GH #177)
+          - fix check_gearman CRITICAL with empty message when run with closed stdin (GH #185)
+
 5.3.0 Mon Nov 16 21:19:12 CET 2026
           - require Naemon 1.6.0 or newer (NEB API >= 9)
           - avoid object lookups for internal dummy and orphan check results
