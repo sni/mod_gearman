@@ -1857,9 +1857,33 @@ int add_server(int * server_num, gm_server_t * server_list[GM_LISTSIZE], char * 
     gm_server_t *new_server;
     char * server   = gm_strdup( servername );
     char * server_c = server;
-    char * host     = strsep( &server, ":" );
-    char * port_val = strsep( &server, "\x0" );
+    char * host     = server;
+    char * port_val = NULL;
     in_port_t port  = GM_SERVER_DEFAULT_PORT;
+
+    if(server[0] == '[') {
+        /* bracketed IPv6 address, optional port after ]: */
+        char * close = strchr(server, ']');
+        if(close != NULL) {
+            *close = '\x0';
+            host     = server + 1;
+            if(close[1] == ':') {
+                port_val = close + 2;
+            }
+        }
+        else {
+            gm_log(GM_LOG_INFO, "Warning: server '%s' has no closing bracket, treated as a hostname\n", server);
+        }
+    }
+    else {
+        /* bare IPv6 literal contains more than one colon, uses
+           the default port, a port requires brackets */
+        char * colon = strchr(server, ':');
+        if(colon == NULL || strchr(colon + 1, ':') == NULL) {
+            host     = strsep( &server, ":" );
+            port_val = strsep( &server, "\x0" );
+        }
+    }
     if(port_val != NULL) {
         port  = ( in_port_t ) atoi( port_val );
     }

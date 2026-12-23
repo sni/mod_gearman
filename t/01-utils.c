@@ -43,7 +43,7 @@ static int parse_option(const char *arg) {
 }
 
 int main(void) {
-    plan(205);
+    plan(249);
 
     /* lowercase */
     char test[100];
@@ -283,6 +283,82 @@ int main(void) {
     is(mod_gm_opt->server_list[2]->host, "host", "duplicate server");
     ok(mod_gm_opt->server_list[2]->port == 4730, "duplicate server");
     ok(mod_gm_opt->server_num == 3, "server_number = %d", mod_gm_opt->server_num);
+
+    /* IPv6 servers, issue #177: one case per fresh option set,
+       so the duplicate filter cannot hide a wrong parse */
+    renew_opts();
+    strcpy(test, "server=::1");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "::1", "server=::1");
+    ok(mod_gm_opt->server_list[0]->port == 4730, "server=::1");
+    ok(mod_gm_opt->server_num == 1, "server_number = %d", mod_gm_opt->server_num);
+
+    renew_opts();
+    strcpy(test, "server=[::1]");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "::1", "server=[::1]");
+    ok(mod_gm_opt->server_list[0]->port == 4730, "server=[::1]");
+    ok(mod_gm_opt->server_num == 1, "server_number = %d", mod_gm_opt->server_num);
+
+    renew_opts();
+    strcpy(test, "server=[::1]:4730");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "::1", "server=[::1]:4730");
+    ok(mod_gm_opt->server_list[0]->port == 4730, "server=[::1]:4730");
+    ok(mod_gm_opt->server_num == 1, "server_number = %d", mod_gm_opt->server_num);
+
+    renew_opts();
+    strcpy(test, "server=[::1]:4740");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "::1", "server=[::1]:4740");
+    ok(mod_gm_opt->server_list[0]->port == 4740, "server=[::1]:4740");
+    ok(mod_gm_opt->server_num == 1, "server_number = %d", mod_gm_opt->server_num);
+
+    renew_opts();
+    strcpy(test, "server=2001:db8::1");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "2001:db8::1", "server=2001:db8::1");
+    ok(mod_gm_opt->server_list[0]->port == 4730, "server=2001:db8::1");
+    ok(mod_gm_opt->server_num == 1, "server_number = %d", mod_gm_opt->server_num);
+
+    renew_opts();
+    strcpy(test, "server=::1:4740");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "::1:4740", "server=::1:4740 is a bare IPv6 literal");
+    ok(mod_gm_opt->server_list[0]->port == 4730, "server=::1:4740 is a bare IPv6 literal");
+    ok(mod_gm_opt->server_num == 1, "server_number = %d", mod_gm_opt->server_num);
+
+    renew_opts();
+    strcpy(test, "server=127.0.0.1");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "127.0.0.1", "server=127.0.0.1");
+    ok(mod_gm_opt->server_list[0]->port == 4730, "server=127.0.0.1");
+    ok(mod_gm_opt->server_num == 1, "server_number = %d", mod_gm_opt->server_num);
+
+    renew_opts();
+    strcpy(test, "server=127.0.0.1:4740");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "127.0.0.1", "server=127.0.0.1:4740");
+    ok(mod_gm_opt->server_list[0]->port == 4740, "server=127.0.0.1:4740");
+    ok(mod_gm_opt->server_num == 1, "server_number = %d", mod_gm_opt->server_num);
+
+    renew_opts();
+    strcpy(test, "server=[::1]:4740,[::1]");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "::1", "bracketed IPv6 on different ports");
+    ok(mod_gm_opt->server_list[0]->port == 4740, "bracketed IPv6 on different ports");
+    is(mod_gm_opt->server_list[1]->host, "::1", "bracketed IPv6 on different ports");
+    ok(mod_gm_opt->server_list[1]->port == 4730, "bracketed IPv6 on different ports");
+    ok(mod_gm_opt->server_num == 2, "server_number = %d", mod_gm_opt->server_num);
+
+    renew_opts();
+    strcpy(test, "server=[::1,::1:4740");
+    parse_args_line(mod_gm_opt, test, 0);
+    is(mod_gm_opt->server_list[0]->host, "[::1", "server=[::1 without closing bracket");
+    ok(mod_gm_opt->server_list[0]->port == 4730, "server=[::1 without closing bracket");
+    is(mod_gm_opt->server_list[1]->host, "::1:4740", "server=::1:4740 without opening bracket");
+    ok(mod_gm_opt->server_list[1]->port == 4730, "server=::1:4740 without opening bracket");
+    ok(mod_gm_opt->server_num == 2, "server_number = %d", mod_gm_opt->server_num);
 
     /* test for issue #190 - argument without = sign should not crash */
     renew_opts();
