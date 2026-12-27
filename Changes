@@ -2,7 +2,7 @@
 
 This file documents the revision history for the mod_gearman NEB module.
 
-next:
+5.3.1 Sun Dec 27 22:39:47 CET 2026
           - use naemon-core's notification macro, notification log and perfdata
             template helpers; requires a Naemon providing them (no fallback)
           - fill $NOTIFICATIONRECIPIENTS$ macro from the notification method's
